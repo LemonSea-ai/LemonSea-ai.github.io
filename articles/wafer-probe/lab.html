@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>晶圆电测 · 异常排查练习</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  :root { color-scheme:light; --ink:#203040; --muted:#495e70; --blue:#254f80; --line:#dbe4ec; --soft:#eef4fa; --paper:#f5f7fa; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.7 system-ui,"PingFang SC",sans-serif; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:42px 20px 30px; }
+  header > div, main { max-width:960px; margin:auto; }
+  main { padding:22px 16px 48px; }
+  section { padding:clamp(14px,3vw,28px); margin:0 0 16px; border:1px solid var(--line); border-radius:14px; background:#fff; }
+  h1 { font-size:clamp(1.9rem,5vw,3.2rem); line-height:1.2; margin:10px 0; letter-spacing:-.025em; }
+  h2 { margin:0 0 10px; font-size:clamp(1.25rem,3vw,1.7rem); }
+  h3 { margin:20px 0 5px; font-size:1.08rem; }
+  p { margin:0 0 12px; }
+  a { color:var(--blue); text-underline-offset:3px; }
+  :is(a,button,input,select):focus-visible { outline:2px solid var(--blue); outline-offset:3px; }
+  .note { color:var(--muted); font-size:.88rem; }
+  .optional-tool { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px clamp(14px,3vw,28px); }
+  .optional-tool summary { font-weight:650; cursor:pointer; }
+  .optional-tool p { margin-top:10px; }
+  .ledger { width:100%; border-collapse:collapse; table-layout:fixed; font-size:.9rem; }
+  .ledger :is(th,td) { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+  .ledger thead th { background:var(--soft); }
+  .ledger th:first-child { width:27%; }
+  .ledger th:nth-child(2) { width:41%; }
+  input[type=number] { width:100%; max-width:105px; min-width:0; padding:4px; font:inherit; border:1px solid #9db1c3; border-radius:5px; }
+  .bars { list-style:none; padding:0; }
+  .bars li { display:grid; grid-template-columns:8em minmax(0,1fr) 4em; align-items:center; gap:7px; font-size:.87rem; }
+  .bars meter { width:100%; accent-color:var(--blue); }
+  .bars strong { text-align:right; font-variant-numeric:tabular-nums; }
+  button { font:inherit; border:1px solid #a9bfd5; border-radius:6px; background:var(--soft); color:var(--blue); padding:5px 10px; cursor:pointer; }
+  .replay-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .replay-controls select { font:inherit; color:var(--ink); background:#fff; border:1px solid #9db1c3; border-radius:6px; padding:5px 10px; }
+  .reply { margin:12px 0 0; padding:12px; background:var(--soft); border-radius:8px; }
+  .trial-controls { margin:12px 0; }
+  .trial-map { margin:0 0 12px; }
+  .trial-map img { display:block; width:152px; max-width:100%; height:auto; border:1px solid var(--line); border-radius:6px; }
+  .trial-map figcaption { color:var(--muted); font-size:.85rem; margin-top:4px; }
+  .trial-records { margin:12px 0; padding:8px 14px; border:1px solid var(--line); border-radius:8px; }
+  .trial-records legend { padding:0 5px; font-weight:650; }
+  .trial-records details + details { border-top:1px solid var(--line); }
+  .trial-records details { padding:7px 0; }
+  .trial-records summary { cursor:pointer; }
+  .trial-records summary + p { margin:5px 0 8px; }
+  [hidden] { display:none !important; }
+  @media(max-width:420px) { .ledger { font-size:.78rem; } .ledger :is(th,td) { padding:6px 3px; } }
+</style>
+<header id="trial"><div id="triage">
+  <a href="./#wafer-patterns">返回晶圆电测图解</a>
+  <h1>晶圆电测异常排查练习</h1>
+</div></header>
+<main>
+<section aria-label="选择案例">
+  <p>选一个案例，读完模拟记录后，提交最能支持下一步检查的证据。两种练习方式看到的原始记录相同。</p>
+  <div class="replay-controls trial-controls">
+    <label for="trial-mode">方式</label>
+    <select id="trial-mode">
+      <option value="manual">看原始记录</option>
+      <option value="guided">看证据对照和原始记录</option>
+    </select>
+    <label for="trial-case">案例</label>
+    <select id="trial-case">
+      <option value="0">A · 中心聚集</option>
+      <option value="1">B · 边缘成环</option>
+      <option value="2">C · 中心聚集</option>
+    </select>
+    <button type="button" id="trial-start">开始计时</button>
+  </div>
+  <form id="trial-form" hidden>
+    <p id="trial-scenario" tabindex="-1"></p>
+    <figure class="trial-map" id="trial-map" hidden>
+      <img src="一片晶圆的电测结果.png" width="696" height="636" alt="首测晶圆图，橙色失败裸片在中央聚集">
+      <figcaption>案例 A 和 C 共用的首测图 · WM-811K 样本 44</figcaption>
+    </figure>
+    <p id="trial-hint" class="reply" hidden></p>
+    <fieldset class="trial-records" id="trial-records">
+      <legend>哪条记录最能支持下一步检查？</legend>
+    </fieldset>
+    <button type="submit">提交证据</button>
+  </form>
+  <p id="trial-result" class="reply" aria-live="polite" hidden></p>
+</section>
+<details class="optional-tool" id="time-resources">
+  <summary>按批次计算设备和人工占比</summary>
+  <p class="note">填同一批的实际分钟数。设备、人工各算一套占比，排队另计。交付封装颗粒时，模组测试可填 0。</p>
+  <form id="time-ledger" autocomplete="off">
+    <table class="ledger">
+      <thead><tr><th scope="col">工序</th><th scope="col">从哪取数</th><th scope="col">设备分钟</th><th scope="col">人工分钟</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </form>
+  <p id="coverage" class="note" aria-live="polite">填入数据后显示各站占比。</p>
+  <div id="shares" hidden>
+    <h3>设备占用</h3><ul id="tool-shares" class="bars"></ul>
+    <h3>人工投入</h3><ul id="labor-shares" class="bars"></ul>
+  </div>
+</details>
+</main>
+<script>
+const stations = [
+  ['来料','抽检单、量具开始与结束时间'],
+  ['过程检量测','同批在各关键层的设备日志'],
+  ['参数验收','测点数、每片测试和换片日志'],
+  ['晶圆电测','上卸片、测试组、稳温和复测日志'],
+  ['切割封装检查','检查机节拍、抽检和复判记录'],
+  ['成品电测','测试机、分选机、换温和复测日志'],
+  ['模组测试','上机、下机及并行工位记录'],
+  ['出货检查','抽检、放行与标签核对记录']
+];
+const ledger = document.querySelector('#time-ledger');
+const body = ledger.querySelector('tbody');
+for (const [name, note] of stations) {
+  const row = body.insertRow();
+  row.insertCell().textContent = name;
+  row.insertCell().textContent = note;
+  for (const kind of ['设备','人工']) {
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '0';
+    input.step = 'any';
+    input.setAttribute('aria-label', name + '的' + kind + '分钟');
+    row.insertCell().append(input);
+  }
+}
+function updateShares() {
+  const stages = [...body.rows].map(row => [...row.querySelectorAll('input')].map(input =>
+    input.value !== '' && input.validity.valid ? input.valueAsNumber : null));
+  const charts = [document.querySelector('#tool-shares'),document.querySelector('#labor-shares')];
+  const counts = charts.map((chart,index) => {
+    const values = stages.map(row => row[index]);
+    const total = values.reduce((sum,value) => sum + (value ?? 0),0);
+    chart.replaceChildren();
+    if (total > 0) {
+      values.forEach((value,i) => {
+        if (value === null) return;
+        const percent = value / total * 100;
+        const row = document.createElement('li');
+        const label = document.createElement('span');
+        label.textContent = stations[i][0];
+        const meter = document.createElement('meter');
+        meter.max = 100;
+        meter.value = percent;
+        meter.setAttribute('aria-label',stations[i][0] + '占比');
+        const amount = document.createElement('strong');
+        amount.textContent = percent.toFixed(1) + '%';
+        row.append(label,meter,amount);
+        chart.append(row);
+      });
+    } else {
+      const empty = document.createElement('li');
+      empty.textContent = '暂无大于 0 的记录';
+      chart.append(empty);
+    }
+    return values.filter(value => value !== null).length;
+  });
+  document.querySelector('#shares').hidden = counts.every(count => count === 0);
+  document.querySelector('#coverage').textContent =
+    '已填设备 ' + counts[0] + ' 站、人工 ' + counts[1] + ' 站。占比基于各列已填站点。';
+}
+ledger.addEventListener('submit', event => event.preventDefault());
+ledger.addEventListener('input',updateShares);
+function openTimeResourcesFromHash() {
+  if (location.hash === '#time-resources' || location.hash === '#time-ledger') {
+    document.querySelector('#time-resources').open = true;
+  }
+}
+openTimeResourcesFromHash();
+window.addEventListener('hashchange', openTimeResourcesFromHash);
+
+const centerFailureScenario = '一片晶圆的失效集中在中央。你要判断下一步应先查并测工位，还是先比对上游中心和外圈的量测。';
+const trialCases = [
+  {
+    scenario:centerFailureScenario,
+    showCenterMap:true,
+    hint:'证据对照。10 颗裸片换工位后全部通过，换回原工位后 9 颗重现失效。会改变结果的条件是工位。出处为 A-03。',
+    correct:'A-03',
+    rationale:'裸片换到正常工位后通过，换到原工位后失效重现。先查原工位的接触和通道。',
+    records:[
+      ['A-01','首测晶圆图','失败集中在中央。该图未包含并测工位。'],
+      ['A-02','同批另一片的首测汇总','同批另一片通过率正常，没有按工位拆分记录。'],
+      ['A-03','同颗裸片换工位复测','保持温度及程序一致。10 颗失败裸片换到正常工位后均通过，换回原工位后 9 颗重现失效。']
+    ]
+  },
+  {
+    scenario:'一片晶圆出现边缘失效。你要判断下一步应复核边缘量测，还是先查原来的并测工位。',
+    hint:'证据对照。换工位后，12 颗边缘裸片里仍有 10 颗在原坐标失效，中央对照裸片通过。出处为 B-01。',
+    correct:'B-01',
+    rationale:'换到正常工位后，相同边缘坐标仍失效。先比较同批边缘量测，再定位重复失效的原因。',
+    records:[
+      ['B-01','边缘裸片换工位复测','保持温度及程序一致。12 颗样本换到正常工位后，10 颗仍在原晶圆坐标失效。同期中央对照裸片通过。'],
+      ['B-02','设备班次记录','设备完成例行清洁，未报告停机。记录中没有工位或裸片坐标。'],
+      ['B-03','本片首测按测项汇总','多数失效集中在读写测项。记录汇总到整片，未标注边缘和中央。']
+    ]
+  },
+  {
+    scenario:centerFailureScenario,
+    showCenterMap:true,
+    hint:'证据对照。换工位后，10 颗中央裸片里仍有 9 颗在原坐标报同样的错，外圈对照裸片全部通过。出处为 C-02。',
+    correct:'C-02',
+    rationale:'换到正常工位后，失效仍在同一批中央裸片上重现。优先比对晶圆中心与外圈的上游量测，确认失效原因。',
+    records:[
+      ['C-01','首测晶圆图','失败集中在中央。该图未包含并测工位。'],
+      ['C-02','同颗裸片换工位复测','保持温度及程序一致。10 颗中央失败裸片换到正常工位后，9 颗仍在原坐标出现相同读写失败。10 颗外圈对照裸片均通过。'],
+      ['C-03','原工位班次记录','设备完成校验，未记录停机。班次记录未关联裸片坐标和失败测项。']
+    ]
+  }
+];
+
+const trialForm = document.querySelector('#trial-form');
+const trialRecords = document.querySelector('#trial-records');
+const trialResult = document.querySelector('#trial-result');
+const trialMode = document.querySelector('#trial-mode');
+const trialCase = document.querySelector('#trial-case');
+const trialStart = document.querySelector('#trial-start');
+let currentTrial;
+
+trialStart.addEventListener('click', () => {
+  const scenario = trialCases[Number(trialCase.value)];
+  const hint = document.querySelector('#trial-hint');
+  document.querySelector('#trial-scenario').textContent = scenario.scenario;
+  document.querySelector('#trial-map').hidden = !scenario.showCenterMap;
+  hint.textContent = scenario.hint;
+  hint.hidden = trialMode.value !== 'guided';
+  trialRecords.querySelectorAll('details').forEach(record => record.remove());
+  for (const [id, title, content] of scenario.records) {
+    const record = document.createElement('details');
+    record.open = true;
+    const summary = document.createElement('summary');
+    const description = document.createElement('p');
+    const label = document.createElement('label');
+    const choice = document.createElement('input');
+    summary.textContent = id + ' · ' + title;
+    description.textContent = content;
+    choice.type = 'radio';
+    choice.name = 'evidence';
+    choice.value = id;
+    label.append(choice, ' 选择此记录');
+    record.append(summary, description, label);
+    trialRecords.append(record);
+  }
+  trialResult.hidden = true;
+  trialForm.hidden = false;
+  for (const control of [trialCase, trialMode, trialStart]) control.disabled = true;
+  currentTrial = {scenario, startedAt:performance.now()};
+  document.querySelector('#trial-scenario').focus();
+});
+
+trialForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const selection = new FormData(trialForm).get('evidence');
+  if (!selection) {
+    trialResult.textContent = '请先选一条记录。计时继续。';
+    trialResult.hidden = false;
+    return;
+  }
+  const {scenario, startedAt} = currentTrial;
+  const seconds = ((performance.now() - startedAt) / 1000).toFixed(1);
+  const accepted = selection === scenario.correct;
+  trialResult.textContent = '本次耗时 ' + seconds + ' 秒。' + (accepted ? '证据有效。' : '本次选择的记录证据不足。')
+    + '参考证据为 ' + scenario.correct + '。' + scenario.rationale;
+  trialResult.hidden = false;
+  trialForm.hidden = true;
+  for (const control of [trialCase, trialMode, trialStart]) control.disabled = false;
+});
+</script>
+</html>

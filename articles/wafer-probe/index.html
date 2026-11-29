@@ -1,0 +1,861 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>晶圆有披萨那么大，切开前怎么找出坏芯片？ — LemonSea · 柠檬海</title>
+<meta name="description" content="从裸硅片到内存出货，沿着八道工序看懂晶圆级电测，动手模拟一次裸片测试，再读一张真实晶圆图。">
+<meta name="author" content="牧荃">
+<meta property="og:title" content="晶圆有披萨那么大，切开前怎么找出坏芯片？">
+<meta property="og:description" content="从裸硅片到内存出货，沿着八道工序看懂晶圆级电测，动手模拟一次裸片测试，再读一张真实晶圆图。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://lemonsea-ai.github.io/articles/wafer-probe/">
+<link rel="canonical" href="https://lemonsea-ai.github.io/articles/wafer-probe/">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="alternate" type="application/rss+xml" title="柠檬海 RSS" href="/rss.xml">
+<style>
+  :root { color-scheme:light; --ink:#202b37; --muted:#526172; --link:#274f86; --paper:#f3f5f8; --line:#dce3eb; --soft:#edf2f8; --green:#267253; --failed:#9c462b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.75 system-ui,"PingFang SC","Microsoft YaHei",sans-serif; }
+  header { background:#fff; color:var(--ink); border-bottom:1px solid var(--line); padding:32px max(18px, calc((100vw - 1132px) / 2)); }
+  header p { color:var(--muted); margin:0; }
+  .article-site-nav { display:flex; flex-wrap:wrap; gap:8px 16px; margin-bottom:16px; font-size:.86rem; }
+  .article-byline { margin-top:12px; font-size:.82rem; }
+  header .article-category { color:var(--link); font-size:.84rem; font-weight:650; margin-bottom:10px; }
+  header h1 { max-width:760px; text-wrap:balance; }
+  header .article-deck { max-width:660px; font-size:1.04rem; }
+  .reading-layout { display:grid; grid-template-columns:218px minmax(0,890px); max-width:1180px; gap:24px; margin:auto; padding:20px 24px 60px; }
+  main { min-width:0; }
+  main > section:first-child { margin-top:0; }
+  main [id] { scroll-margin-top:18px; }
+  h1 { font-size:clamp(1.8rem,5vw,3rem); line-height:1.16; margin:12px 0; letter-spacing:-.025em; }
+  h2 { font-size:clamp(1.34rem,3vw,1.7rem); line-height:1.32; letter-spacing:-.015em; }
+  h3 { font-size:1.14rem; line-height:1.45; margin:24px 0 8px; }
+  p { margin:0 0 14px; }
+  figcaption { color:var(--muted); font-size:.85rem; line-height:1.55; }
+  a { color:var(--link); text-underline-offset:.21em; }
+  button, select, a, summary { -webkit-tap-highlight-color:transparent; }
+  :is(a,button,select,summary):focus-visible { outline:2px solid var(--link); outline-offset:3px; }
+  section { margin:26px 0; padding:clamp(16px,3vw,28px); border:1px solid var(--line); border-radius:12px; background:white; }
+  section h2 { margin:0 0 12px; }
+  .article-opening p { font-size:1.06rem; }
+  .article-picture { margin:18px 0 16px; }
+  .article-picture img { display:block; width:100%; height:auto; border-radius:8px; }
+  .food-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start; }
+  .compact-illustration { max-width:620px; }
+  .probe-story img { max-height:335px; width:auto; max-width:100%; }
+  @media(max-width:460px) { .food-pair { grid-template-columns:1fr; } }
+  .article-picture figcaption { margin-top:7px; }
+  .probe-story img { margin-inline:auto; }
+  .wafer-image { position:relative; cursor:crosshair; }
+  #wafer-selected { position:absolute; width:0.5%; height:1.364%; outline:2px solid #274f86; pointer-events:none; }
+  .probe-demo { max-width:620px; margin:18px 0; padding:14px; background:#f6f9fc; border:1px solid var(--line); border-radius:10px; }
+  .probe-demo h3 { margin:0 0 5px; }
+  .probe-demo p { margin:0; }
+  .probe-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:12px 0; text-align:center; font-size:.86rem; }
+  .probe-map { display:grid; grid-template-columns:24px minmax(0,1fr); grid-template-areas:". direction" "rowname columns" "rows wafer"; width:min(100%,210px); margin:5px auto 0; font-size:.72rem; }
+  .probe-direction { grid-area:direction; }
+  .probe-rowname { grid-area:rowname; }
+  .probe-axis { display:grid; gap:2px; color:var(--muted); }
+  .probe-axis span,.probe-grid > * { display:grid; place-items:center; border-radius:3px; }
+  .probe-axis .selected-axis { color:white; background:var(--link); }
+  .probe-cols { grid-area:columns; grid-template-columns:repeat(5,minmax(0,1fr)); padding-inline:6px; }
+  .probe-rows { grid-area:rows; grid-template-rows:repeat(5,minmax(0,1fr)); padding:6px 3px 6px 0; }
+  .probe-grid { grid-area:wafer; display:grid; grid-template:repeat(5,minmax(0,1fr))/repeat(5,minmax(0,1fr)); gap:2px; aspect-ratio:1; border-radius:50%; padding:6px; background:#dce5ed; }
+  .probe-grid > * { min-width:0; background:#fbfcfd; font-weight:600; }
+  .probe-grid [hidden] { visibility:hidden; }
+  .probe-grid button { background:#eaf0f8; text-decoration:none; }
+  .probe-grid button:hover { background:#dce9fa; }
+  .probe-grid button[aria-pressed="true"] { background:#fff2d5; outline:2px solid #815b22; outline-offset:-2px; }
+  .probe-grid .pass { color:#19563f; background:#cce6d8; }
+  .probe-grid .fail { color:#88391e; background:#f6d8c8; }
+  .probe-grid .active-result { outline:2px solid var(--link); outline-offset:-2px; }
+  .probe-grid .result-symbol { display:none; }
+  #probe-feedback { padding:8px 10px; border-radius:5px; background:white; font-size:.86rem; }
+  @media(max-width:560px) {
+    .probe-demo { padding:10px; }
+    .probe-pair { gap:9px; font-size:.79rem; }
+    .probe-map { grid-template-columns:18px minmax(0,1fr); }
+    .probe-grid .result-text { display:none; }
+    .probe-grid .result-symbol { display:inline; }
+  }
+  .article-sources { background:#f8fafc; }
+  .article-sources ol { margin:0; padding-left:1.35em; color:var(--muted); font-size:.88rem; }
+  .article-sources li + li { margin-top:9px; }
+  .interactive-extra { margin-top:16px; padding:11px 13px; border:1px solid var(--line); border-radius:8px; background:#f8fafc; }
+  .interactive-extra > summary { color:var(--link); font-weight:650; }
+  summary,button,select { cursor:pointer; }
+  select { font:inherit; border:1px solid var(--line); padding:3px 9px; background:white; }
+  button { font:inherit; border:0; padding:0; background:none; color:var(--link); text-decoration:underline; }
+  .controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px 22px; }
+  .bars { margin:15px 0; display:grid; gap:10px; }
+  .bar { display:grid; grid-template-columns:7.5em minmax(0,1fr) 4.2em; align-items:center; gap:8px; }
+  .track { background:#e5ece5; height:13px; border-radius:6px; overflow:hidden; }
+  .fill { display:block; height:100%; background:var(--green); }
+  .bar:first-child .fill { background:#6c8478; }
+  .scroll { max-height:305px; overflow:auto; }
+  table { border-collapse:collapse; width:100%; font-size:.9rem; line-height:1.58; }
+  th,td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); }
+  th { background:var(--soft); color:#263a53; }
+  .inspection { margin:12px 0 0; padding:12px; background:var(--soft); border-radius:8px; }
+  .source { color:var(--muted); font-size:.84rem; line-height:1.6; }
+  .wrong { color:#8b351a; font-weight:650; }
+  .contents { position:sticky; top:16px; align-self:start; z-index:3; background:#fff; border:1px solid var(--line); border-radius:13px; }
+  .contents-toggle { list-style:none; cursor:default; padding:13px 14px; font-weight:700; }
+  .contents-toggle::-webkit-details-marker, .contents-branch > summary::-webkit-details-marker { display:none; }
+  .contents-current { display:none; }
+  .contents nav { padding:0 9px 9px; max-height:calc(100dvh - 84px); overflow:auto; overscroll-behavior:contain; }
+  .contents-tree, .contents-tree ul { margin:0; padding:0; list-style:none; }
+  .contents-branch > summary { list-style:none; display:flex; align-items:center; gap:8px; padding:6px 7px; border-radius:5px; font-size:.88rem; font-weight:650; line-height:1.55; }
+  .contents-nested > summary { font-size:.83rem; font-weight:500; color:#365a4b; }
+  .contents-branch > summary::before { content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); flex:none; }
+  .contents-branch[open] > summary::before { transform:rotate(45deg) translateY(-2px); }
+  .contents-branch ul { margin:0 0 4px 10px; border-left:1px solid #d8e4dc; padding-left:5px; }
+  .contents-branch ul.station-links { margin-left:12px; }
+  .contents a { display:block; padding:5px 8px; border-radius:5px; color:var(--muted); text-decoration:none; font-size:.83rem; line-height:1.4; }
+  .contents a:hover,.contents summary:hover { background:var(--soft); }
+  .contents a[aria-current="location"] { color:var(--link); background:#e4edf9; font-weight:700; }
+  .contents :is(a,summary):focus-visible { outline-offset:-2px; }
+  @media(max-width:760px) {
+    .reading-layout { display:block; padding:0 16px 40px; }
+    .contents { top:0; margin:0 -16px 14px; border-width:0 0 1px; border-radius:0; box-shadow:0 3px 10px #153b3012; }
+    .contents-toggle { display:flex; align-items:center; gap:10px; cursor:pointer; padding:10px 16px; }
+    .contents-toggle::before { content:""; width:7px; height:7px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(-45deg); flex:none; }
+    .contents[open] > .contents-toggle::before { transform:rotate(45deg) translateY(-2px); }
+    .contents-current { display:block; margin-left:auto; color:#405c4e; font-size:.8rem; font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .contents nav { max-height:62dvh; padding:0 13px 10px; }
+    main [id] { scroll-margin-top:60px; }
+  }
+  @media print { .reading-layout { display:block; padding:0; } .contents { display:none; } }
+  .hero-answer { font-size:1.08rem; }
+  .route { display:grid; gap:6px; max-width:715px; counter-reset:stage; position:relative; margin:18px 0 12px; padding:0; list-style:none; }
+  .route::before { content:""; position:absolute; z-index:0; left:15px; top:32px; bottom:32px; width:2px; background:#b7c7da; }
+  .route-stage { display:grid; grid-template-columns:32px minmax(0,1fr); align-items:center; gap:10px; counter-increment:stage; }
+  .route-number { position:relative; display:grid; place-items:center; width:32px; height:32px; border:1px solid #ced9e7; border-radius:50%; background:white; color:#385674; font-size:.8rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  .route-card { min-width:0; display:grid; grid-template-columns:clamp(90px,17vw,152px) minmax(0,1fr); align-items:center; gap:14px; padding:6px 10px 6px 6px; border:1px solid var(--line); border-radius:9px; background:#f9fbfd; }
+  .route-photo { display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:cover; border-radius:5px; }
+  .route-stage-body { min-width:0; color:var(--muted); font-size:.89rem; line-height:1.45; }
+  .route-stage h3 { margin:0 0 3px; font-size:1rem; color:var(--ink); }
+  .route-stage h3 a { color:inherit; text-decoration:none; }
+  .route-stage h3 a:hover { text-decoration:underline; text-underline-offset:3px; }
+  .route-stage p { margin:0; }
+  .route-focus .route-number { color:white; background:var(--link); border-color:var(--link); }
+  .route-focus .route-card { background:#edf4fe; border-color:#6e92be; }
+  .route-focus h3 { color:#214879; }
+  .route-entry { display:inline-block; margin-top:5px; color:#214879; font-size:.82rem; font-weight:700; }
+  .route-note { margin:0; }
+  .route-intro { max-width:690px; }
+  @media(max-width:540px) {
+    .route { gap:6px; }
+    .route::before { left:11px; }
+    .route-stage { grid-template-columns:24px minmax(0,1fr); gap:6px; }
+    .route-number { width:24px; height:24px; font-size:.7rem; }
+    .route-card { grid-template-columns:clamp(66px,23vw,116px) minmax(0,1fr); gap:7px; padding:6px; }
+    .route-stage-body { font-size:.8rem; }
+    .route-stage h3 { font-size:.9rem; }
+  }
+  .station { border-top:1px solid var(--line); padding:10px 0; scroll-margin-top:18px; }
+  .station summary { font-weight:650; }
+  .station p { margin:6px 0; }
+  .line { display:flex; flex-wrap:wrap; align-items:center; gap:7px 11px; margin:14px 0; font-weight:600; }
+  .line span { background:var(--soft); border-radius:6px; padding:4px 8px; }
+  .frame-figure { margin:14px 0 10px; }
+  .frame-figure canvas, .frame-figure img { display:block; width:100%; height:auto; border-radius:8px; background:#eef3f9; }
+  .frame-figure canvas[hidden], .frame-controls[hidden] { display:none; }
+  .frame-controls { display:flex; flex-wrap:wrap; gap:7px; margin:0 0 10px; }
+  .frame-controls button { background:var(--soft); padding:6px 11px; border-radius:7px; text-decoration:none; font-size:.87rem; }
+  .frame-controls button[aria-pressed="true"] { color:#fff; background:var(--link); }
+  .frames { margin:8px 0 0; padding-left:1.35em; }
+  .frames > li { padding-left:3px; }
+  .frame-figure:has(canvas:not([hidden])) .frames { list-style:none; padding-left:0; }
+  .frames > li[hidden] { display:none; }
+  .equipment-photo { display:grid; grid-template-columns:minmax(0, 1.2fr) 1fr; align-items:center; gap:18px; margin:8px 0 16px; padding:14px; background:var(--soft); border-radius:10px; }
+  .equipment-image { display:block; position:relative; }
+  .equipment-image img { width:100%; height:auto; display:block; border-radius:5px; }
+  .equipment-image span { position:absolute; transform:translate(-50%,-50%); border-radius:50%; width:1.45rem; height:1.45rem; display:grid; place-items:center; font-size:.75rem; font-weight:700; color:white; background:#943f22; outline:2px solid white; }
+  .equipment-photo p { margin:5px 0; }
+  .equipment-photo[hidden] { display:none; }
+  .factory-gallery > p { margin-bottom:16px; }
+  .factory-grid { display:grid; grid-template-columns:1.55fr 1fr; grid-template-rows:repeat(2,minmax(0,1fr)); gap:12px; }
+  .factory-shot { display:grid; grid-template-rows:minmax(0,1fr) auto; min-width:0; overflow:hidden; border:1px solid var(--line); border-radius:9px; background:#fff; color:var(--ink); text-decoration:none; }
+  .factory-shot:first-child { grid-row:span 2; }
+  .factory-media { position:relative; min-height:136px; background:var(--soft); }
+  .factory-media img { position:absolute; inset:0; display:block; width:100%; height:100%; object-fit:cover; }
+  .factory-shot:first-child .factory-media img { object-position:50% 61%; }
+  .factory-caption { padding:9px 12px; line-height:1.45; }
+  .factory-caption b { display:block; font-size:1rem; }
+  .factory-caption small { display:block; color:var(--muted); margin-top:3px; }
+  .factory-shot:hover b { color:var(--link); text-decoration:underline; }
+  .factory-gallery .factory-credit { margin:14px 0 0; color:var(--muted); font-size:.82rem; }
+  .comparison { width:100%; overflow-wrap:anywhere; }
+  .comparison th,.comparison td { padding:10px 8px; vertical-align:top; }
+  .comparison tbody th { background:#f4f6fa; }
+  .comparison caption { text-align:left; font-weight:650; margin:16px 0 6px; }
+  .read-map { border-left:3px solid #8198ba; padding-left:12px; margin:18px 0; }
+  @media(max-width:540px) {
+    .factory-grid { grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto; }
+    .factory-shot:first-child { grid-row:auto; grid-column:1 / -1; }
+    .factory-shot:first-child .factory-media { aspect-ratio:16/9; }
+    .factory-media { min-height:104px; }
+    .factory-caption { padding:7px 9px; }
+    .factory-caption small { display:none; }
+    .comparison th,.comparison td { padding:7px 5px; }
+  }
+  @media(max-width:480px) { .equipment-photo { grid-template-columns:1fr; } }
+  @media(max-width:480px) { section { padding:12px; } th,td { padding:4px; } .bar { font-size:.9rem; grid-template-columns:6.2em minmax(0,1fr) 4em; } }
+</style>
+<header>
+  <nav class="article-site-nav" aria-label="网站导航"><a href="/">柠檬海</a><a href="/articles/">全部文章</a></nav>
+  <p class="article-category">芯片测试入门 · 晶圆级电测</p>
+  <h1>晶圆有披萨那么大，切开前怎么找出坏芯片？</h1>
+  <p class="article-deck">内存芯片刚造好时，还一格一格地连在晶圆上。工厂怎么知道，哪颗可以送去封装？</p>
+  <p class="article-byline">牧荃 · <time datetime="2026-11-29">2026.11.29</time></p>
+</header>
+<div class="reading-layout">
+  <details class="contents" id="page-contents" open>
+    <summary class="contents-toggle"><span>阅读目录</span><span class="contents-current" id="contents-current">制造全流程与本文入口</span></summary>
+    <nav aria-label="阅读目录">
+      <ul class="contents-tree">
+        <li><details class="contents-branch" open>
+          <summary>晶圆电测</summary>
+          <ul>
+            <li><a href="#route" aria-current="location">制造全流程与本文入口</a></li>
+            <li><a href="#start">从整片上机开始</a></li>
+            <li><a href="#cxmt-frames">探针怎么接到裸片</a></li>
+            <li><a href="#lesson">机器测什么，结果怎么分</a>
+              <ul class="station-links"><li><a href="#probe-demo">动手测一颗裸片</a></li></ul>
+            </li>
+            <li><a href="#wafer-exercise">一片晶圆的电测结果</a>
+              <ul class="station-links">
+                <li><a href="#wafer-coordinates">点一颗看坐标与结果</a></li>
+                <li><a href="#wafer-patterns">失效形态与排查</a></li>
+              </ul>
+            </li>
+            <li><a href="#after-test">测完之后去哪里</a></li>
+          </ul>
+        </details></li>
+        <li><details class="contents-branch">
+          <summary>附录与参考资料</summary>
+          <ul>
+            <li><a href="#station-data">各工序测什么</a></li>
+            <li><a href="#factory-floor">晶圆厂实拍</a></li>
+            <li><a href="#probe-timing">探针数量与测试时间</a></li>
+            <li><a href="#bin-reference">常见失败项与分档</a></li>
+            <li><a href="#article-sources">参考资料与图源</a></li>
+            <li><a href="#contact">领取练习包与合作</a></li>
+          </ul>
+        </details></li>
+      </ul>
+    </nav>
+  </details>
+<main>
+  <section id="route">
+    <h2>从一张硅片到内存出货，要走几步？</h2>
+    <p class="route-intro">从裸硅片进厂到内存出货，这条路可以分成 <strong>8 步</strong>。今天先讲<strong>第 4 步，晶圆级电测（CP，Chip Probing）</strong>。这时芯片还没切开，工厂要先知道哪颗能用，后面的取片设备就靠这张测试结果图找位置。</p>
+    <ol class="route" id="route-story">
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">01</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·裸硅片来料.jpg" width="480" height="270" alt="搬运机械手托着一张硅片">
+          <div class="route-stage-body">
+            <h3><a href="#incoming">裸硅片来料</a></h3>
+            <p>进厂先查硅片表面、厚度和翘曲。</p>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">02</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·加工后的晶圆.jpg" width="720" height="405" alt="洁净室人员手持一张已形成重复图案的晶圆">
+          <div class="route-stage-body">
+            <h3><a href="#inline">晶圆加工</a></h3>
+            <p>一层层做出电路，中间穿插量测与缺陷检查。</p>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">03</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·设备内的晶圆.jpg" width="480" height="270" alt="设备内的晶圆近景">
+          <div class="route-stage-body">
+            <h3><a href="#wat">晶圆参数验收</a></h3>
+            <p>用专门的测试结构，检查电性参数是否达标。</p>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage route-focus">
+        <span class="route-number" aria-hidden="true">04</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·探针台.jpg" width="720" height="405" alt="探针台和旁边显示晶圆结果图的电脑">
+          <div class="route-stage-body">
+            <h3><a href="#sort">晶圆级电测（CP）</a></h3>
+            <p>探针接触裸片，逐颗测功能，把结果记回晶圆图。</p>
+            <a class="route-entry" href="#start">接着看一颗裸片怎么测 ↓</a>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">05</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·切割道显微照片.jpg" width="480" height="270" alt="晶圆切割道的显微照片">
+          <div class="route-stage-body">
+            <h3><a href="#package">切割、取片和封装</a></h3>
+            <p>沿切割道分开裸片，按晶圆图取片并封装。</p>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">06</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·成品测试设备.jpg" width="480" height="270" alt="Advantest 存储器测试系统">
+          <div class="route-stage-body">
+            <h3><a href="#final-test">封装后成品测试</a></h3>
+            <p>芯片封装好后，再测功能、速度和电性规格。</p>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">07</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·内存模组.jpg" width="480" height="270" alt="多条装有封装内存颗粒的模组">
+          <div class="route-stage-body">
+            <h3><a href="#modules">模组组装和测试</a></h3>
+            <p>把颗粒装上电路板，再测整条内存的容量与读写。</p>
+          </div>
+        </div>
+      </li>
+      <li class="route-stage">
+        <span class="route-number" aria-hidden="true">08</span>
+        <div class="route-card">
+          <img class="route-photo" src="流程·包装示例.jpg" width="480" height="270" alt="电子元件出货包装示例">
+          <div class="route-stage-body">
+            <h3><a href="#shipping">出货放行</a></h3>
+            <p>核对放行记录、批次标签和包装，再交付。</p>
+          </div>
+        </div>
+      </li>
+    </ol>
+    <p class="source route-note">如果交付的是封装颗粒，第 6 步测完就可以进入第 8 步。</p>
+  </section>
+  <section id="start" class="article-opening">
+    <h2>第 4 步 · 一片晶圆怎么上机？</h2>
+    <p>一片直径 300 毫米的晶圆，差不多有一张 12 英寸披萨那么大。圆片上排着许多小方格，每格是一颗还没切下来的芯片，叫<strong>裸片</strong>。</p>
+    <p>拿边长约 8 毫米的裸片举例，和一粒青豌豆差不多大。按这个尺寸排版，一片晶圆<strong>约能切出 930 颗完整裸片</strong>。哪些能送去封装，要等电测结果。</p>
+    <figure class="article-picture food-pair">
+      <img src="晶圆与披萨尺寸对照.png" width="1360" height="620" alt="30 厘米晶圆与 12 英寸披萨的尺寸对照">
+      <img src="裸片与青豌豆对照.png" width="1360" height="620" alt="边长约 8 毫米的裸片，旁边是一粒青豌豆">
+    </figure>
+    <figure class="article-picture compact-illustration" id="wafer-zoom">
+      <img src="晶圆到探针与存储位.png" width="1440" height="494" alt="整片晶圆上的橙色小格放大后是一整颗裸片，蓝色方块是焊盘。针尖接触焊盘，测试机通过焊盘访问裸片内的一组存储位。">
+      <figcaption>图 1　左边的橙色小格放大后是整颗裸片。蓝色小块是金属焊盘。针尖碰到焊盘后，测试机就能按地址读写内部存储位。</figcaption>
+    </figure>
+    <p>整片晶圆放上设备后，测试机怎么让探针碰到其中一颗？先看实际设备。</p>
+  </section>
+  <section id="cxmt-frames">
+    <h2>整片在移动，针尖怎样碰到其中一颗？</h2>
+    <p>我们跟着图 1 的橙色裸片走一遍。它还连在整片晶圆上。</p>
+    <figure class="article-picture probe-story">
+      <img src="半自动探针台实拍.jpg" width="1500" height="1034" alt="左侧半自动探针台的圆形工作区放有晶圆，右侧电脑显示晶圆图">
+      <figcaption>图 2　探针台实拍。左侧设备放着整片晶圆，右侧屏幕上的格子用来显示各颗裸片的测试结果。画面来自通用半自动探针台。</figcaption>
+    </figure>
+    <figure class="frame-figure" id="interactive-steps">
+      <div class="frame-controls" id="cxmt-controls" aria-label="选择画面" hidden>
+        <button type="button">1. 定位</button>
+        <button type="button">2. 对准</button>
+        <button type="button">3. 接触</button>
+        <button type="button">4. 读写</button>
+      </div>
+      <canvas id="cxmt-canvas" width="680" height="310" role="img" hidden></canvas>
+      <noscript><img src="探针接触三步.png" width="1360" height="448" alt="顶视图标出目标裸片，侧视图显示水平对准和抬升接触"></noscript>
+      <figcaption>
+        <ol class="frames" id="cxmt-frame-list" aria-live="polite">
+          <li data-image="整片晶圆的顶视图标出橙色目标裸片，右侧显示针尖还未对准">先从上方找到橙色那颗裸片。右边放大同一位置，从侧面看针尖。</li>
+          <li data-image="整片晶圆水平移动，针尖和橙色裸片的焊盘对齐，仍有间隙">整片晶圆水平移动，焊盘对到针尖下方。两者之间还有空隙。</li>
+          <li data-image="承载台托着晶圆抬升，针尖碰到橙色裸片的焊盘">承载台托着晶圆抬升，针尖碰到焊盘。图中只画了少量触点。</li>
+          <li data-image="测试机在选定的地址写入 1，再从同一位置读回 0">接通后开始读写。示例里写入 1、读回 0，这次比对失败。</li>
+        </ol>
+      </figcaption>
+    </figure>
+    <p class="source"><a href="#probe-timing">一颗用几根针？整片要测多久？</a></p>
+  </section>
+  <section id="lesson">
+    <h2>测什么？先看一次「写进去，再读回来」</h2>
+    <p>测试机先找到晶圆上<strong>第 4 行、第 3 列</strong>的裸片，再在这颗裸片里选一组存储位。比如选<strong>第 2 个存储体（Bank）、第 8 行、第 5 列</strong>。这组位置编号就叫<strong>内部地址</strong>。这里的坐标用于示意。</p>
+    <p>测试机往这个地址写入一组数据，再从同一个地址读回来比对。如果某一位写入 <strong>1</strong>，读回 <strong>0</strong>，这次比对就失败了。实际程序还会换地址和数据图案，并按计划检查接触、漏电或数据保持。</p>
+    <div class="probe-demo" id="probe-demo" hidden>
+      <h3>动手测一颗裸片</h3>
+      <p>点左图的一格模拟读写测试，右图会在同一行、同一列记下通过或失败。</p>
+      <div class="probe-pair">
+        <div>
+          <b>晶圆上的裸片</b>
+          <div class="probe-map">
+            <span class="probe-direction" aria-hidden="true">列 →</span><span class="probe-rowname" aria-hidden="true">行 ↓</span>
+            <div class="probe-axis probe-cols" data-axis="column" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+            <div class="probe-axis probe-rows" data-axis="row" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+            <div class="probe-grid" id="probe-wafer" role="group" aria-label="选择要测试的裸片"></div>
+          </div>
+        </div>
+        <div>
+          <b>电脑里的结果图</b>
+          <div class="probe-map">
+            <span class="probe-direction" aria-hidden="true">列 →</span><span class="probe-rowname" aria-hidden="true">行 ↓</span>
+            <div class="probe-axis probe-cols" data-axis="column" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+            <div class="probe-axis probe-rows" data-axis="row" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span></div>
+            <div class="probe-grid" id="probe-result" role="group" aria-label="已记录的裸片测试结果"></div>
+          </div>
+        </div>
+      </div>
+      <p id="probe-feedback" aria-live="polite">先点第 3 行第 3 列，再点第 2 行第 3 列，看看两次读回的值。</p>
+    </div>
+    <p>一个<strong>存储体</strong>是一片存储阵列。这个第五代双倍数据速率内存（DDR5，Double Data Rate 5）示例采用 16 Gb、×8 规格，有 <strong>8 组，每组 4 个存储体，共 32 个</strong>，合起来标称约 <strong>172 亿个存储位</strong>。<a href="https://www.micron.com/products/memory/dram-components/ddr5-sdram">Micron 规格对照</a></p>
+    <p><strong>32 个存储体都要测吗？</strong> 做全阵列读写筛测时，程序会访问全部 32 个。一次落针接通裸片的外部焊盘，测试机用地址切换存储体。每个测项覆盖哪些地址、跑几轮，由测试程序决定。比如检查探针接触时，就用不着逐个存储体读写。</p>
+    <h3 id="bin-assignment">同一颗裸片有多项失败，怎么分档？</h3>
+    <p><strong>Bin 是整颗裸片的测试结果类别。</strong> 它是英文单词，原意是箱子。比如，测试程序可以把「通过」记为 Bin 1，「读写失败」记为 Bin 10，「漏电超限」记为 Bin 20。编号由产品的测试程序定义。</p>
+    <p>最终归类由产品测试团队写进测试程序。同一颗裸片既读写失败又漏电超限，采用不同规则时，最后可以归入不同的 Bin。下表的编号用于演示。</p>
+    <table class="comparison">
+      <thead><tr><th scope="col">测试程序配置</th><th scope="col">同一颗裸片会分到哪一类</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">首个失败决定</th><td>若读写先失败并结束测试，记 <b>Bin 10（读写失败）</b>。漏电项目此时可能尚未执行。</td></tr>
+        <tr><th scope="row">按优先级判定</th><td>若两项都测完，且程序配置漏电优先，记 <b>Bin 20（漏电超限）</b>。测项明细仍可保留两条失败记录。</td></tr>
+        <tr><th scope="row">为组合单独分档</th><td>若程序专门定义了双失败类别，记 <b>Bin 30（读写与漏电均失败）</b>，仍是一条分档结果。</td></tr>
+      </tbody>
+    </table>
+    <p>看晶圆图时，Bin 20 可以帮你找到这一档的裸片。想算所有读写失败的裸片有多少，还要按读写测项查记录，因为部分裸片可能已经被更高优先级的测项归到其他 Bin。</p>
+    <p>有些测试系统同时记录 <b>软件分档（Soft Bin）</b>和<b>硬件分档（Hard Bin）</b>。前者通常细分结果，后者通常归并为较粗的分类。例如 Soft Bin 可以写「漏电失败」，Hard Bin 可以写「剔除」。两者可以在同一条裸片结果里出现。复测也可以另外保留一条结果，良率统计需说明采用首测还是复测后的结果。</p>
+  </section>
+  <section id="wafer-exercise">
+    <h2>用一片晶圆，看懂电测结果</h2>
+    <p>下方是三片晶圆的公开电测记录。一个有颜色的格子就是一颗裸片，浅绿表示通过，橙色表示失败。</p>
+    <h3 id="wafer-patterns">失效形态与排查</h3>
+    <figure class="article-picture compact-illustration" id="wafer-coordinates">
+      <div class="wafer-image">
+        <img id="wafer-result-image" src="失效形态对照.png" width="2400" height="880" alt="三张晶圆图依次展示中心聚集、边缘成环和随机散点。">
+        <span id="wafer-selected" hidden aria-hidden="true"></span>
+      </div>
+      <figcaption>点击「中心聚集」图中的任意色块，查看这颗裸片的坐标和测试结果。</figcaption>
+    </figure>
+    <p id="wafer-selection" class="source" aria-live="polite" hidden></p>
+    <p id="yield-reference">以<strong>「中心聚集」这片晶圆</strong>为例，2,460 颗裸片有结果，2,145 颗通过，315 颗失败。失败比例为 <strong>315 ÷ 2,460 ≈ 12.8%</strong>。</p>
+    <ul>
+      <li><strong>中心聚集</strong>。先按失败测项拆开看，再比对中心与外圈的量测。</li>
+      <li><strong>边缘成环</strong>。先查边缘检测记录，再用受控复测区分接触问题与晶圆问题。</li>
+      <li><strong>随机散点</strong>。先按测项和测试位分组，看看复测时失败坐标是否重复出现。</li>
+    </ul>
+    <p class="source">确认失效原因还要看复测及设备、工艺记录。<a href="lab.html#trial">试做一次异常排查（模拟）</a> · <a href="#article-sources">数据来源</a></p>
+  </section>
+  <section id="after-test">
+    <h2>有几颗没通过，整片还能切吗？</h2>
+    <p>电测做完，整片或整批按产品规则放行后，就能进入切割。<strong>单颗裸片失败，通常可以按晶圆图跳过。</strong> 如果良率异常偏低、失败集中在某片区域，或怀疑探针接触影响了判定，就可能先暂停，等复测或评审后再决定放行还是报废。限值由产品和产线设定。<a href="https://yieldwerx.com/what-is-lot-on-hold-what-is-lot-disposition-semiconductor-guide/">批次暂停与处置</a></p>
+    <p>常规切割沿切割道把裸片分开，裸片仍贴在切割膜上。<strong>取片设备按晶圆图的坐标和结果类别，只取符合条件的裸片去封装</strong>，跳过不合格的格子。切割仍可能造成崩边或开裂，封装后还会做成品电测。<a href="https://www.wafer-dicing.com/die-sort--pick-and-place-and-labeling">切割膜与取片</a> · <a href="https://anysilicon.com/guide-semiconductor-wafer-sort/">晶圆图与分选</a></p>
+    <p class="source"><a href="#route">看完整工序</a> · <a href="#article-sources">查看资料来源</a></p>
+  </section>
+  <section id="station-data">
+    <h2>每一站测什么，有什么资料可以看</h2>
+    <p class="source">可靠性验证通常与主流程并行。<a href="#qualification">查看可靠性验证</a></p>
+    <details class="station" id="incoming">
+      <summary>01 裸硅片来料 · 这批硅片能否进线？</summary>
+      <p><b>测什么。</b> 看表面颗粒、划伤等缺陷，按来料规格抽查厚度、翘曲或平坦度。<b>看什么输出。</b> 表面缺陷坐标与计数、几何读数和来料判定。</p>
+      <p class="source">公开设备资料，展示裸片缺陷检查能力。该资料未附供应批次原始验收表。<a href="https://www.kla.com/advance/innovation/surfscan-sp7xp-detecting-defects-drives-pristine-processes">KLA 裸晶圆检测</a></p>
+    </details>
+    <details class="station" id="inline">
+      <summary>02 晶圆加工中 · 这一层有没有偏？</summary>
+      <p><b>测什么。</b> 沉积或平坦化后会按工艺要求看膜厚及均匀性，光刻后可查图形线宽和层间对准，刻蚀后可查图形尺寸、缺陷或残留。<b>看什么输出。</b> 缺陷图、测点编号、膜厚或线宽读数，以及对应的工艺层、时间和设备。</p>
+      <p class="source">KLA 解释缺陷发现与复查。NIST 提供薄膜计量参考材料资料，适合看膜厚量测怎么建立参照。<a href="https://www.kla.com/products/chip-manufacturing/defect-inspection-review">KLA 检测与复查</a> · <a href="https://www.nist.gov/programs-projects/thin-film-rgtms">NIST 薄膜计量</a></p>
+    </details>
+    <details class="station" id="wat">
+      <summary>03 晶圆参数验收 · 造出来的基本结构达标吗？</summary>
+      <p><b>测什么。</b> 探针接触专门设计的测试结构，常见例子包括晶体管阈值电压、漏电、片电阻或接触电阻。<b>看什么输出。</b> 测点位置、参数名、实测值和上下限，可按晶圆或批次看分布。</p>
+      <p class="source">晶圆验收测试（WAT，Wafer Acceptance Test）的测点与控制限按产品和工艺设定。<a href="https://www.keysight.com/us/en/products/semiconductors/parametric-test-solutions.html">Keysight 参数测试</a></p>
+    </details>
+    <details class="station" id="sort" open>
+      <summary>04 晶圆级电测 · 哪些裸片能进入下一站？</summary>
+      <p><b>测什么。</b> 裸片的电性、读写和其他程序定义的存储功能。<b>看什么输出。</b> 各裸片的坐标、通过或失败、结果类别和晶圆图。进一步排查才用具体失败项目、测试条件和历史记录。</p>
+      <p class="source">真实原始格点已提取到本页。标准测试数据格式（STDF，Standard Test Data Format）文档供了解测试记录长什么样，字段是否记录随测试配置变化。<a href="#wafer-exercise">WM-811K 晶圆图</a> · <a href="https://www.yieldhub.com/blogs/an-introduction-to-stdf">STDF 字段资料</a></p>
+    </details>
+    <details class="station" id="package">
+      <summary>05 切割、取片和封装 · 组装过程中有没有损伤？</summary>
+      <p><b>测什么。</b> 切割后可检查崩边，封装后按结构选择外观、影像或量测检查。例如用 X 射线看焊接接合或内部空洞，适用时用超声检查分层。<b>看什么输出。</b> 外观或内部图像、缺陷位置、尺寸与判定。</p>
+      <p class="source">公开设备资料展示先进封装的表面和量测需求，通用封装测试流程见 Amkor。此处未取得 DRAM 封装线上原始影像及配套判定。<a href="https://www.kla.com/products/packaging-manufacturing/wafer-inspection-and-metrology-for-advanced-packaging">KLA 封装检测</a> · <a href="https://amkor.com/test-services/">Amkor 测试服务</a></p>
+    </details>
+    <details class="station" id="final-test">
+      <summary>06 封装后成品电测 · 封装和规定条件下还合格吗？</summary>
+      <p><b>测什么。</b> 封装器件的接触或针脚电性、功能、功耗或电流、速度与时序等，按产品计划覆盖规定的温度及电压条件。<b>看什么输出。</b> 成品测试结果、档位及失败项目。</p>
+      <p class="source">Advantest 资料说明量产设备用途。公开的第三代低电压双倍数据速率内存（DDR3L，Double Data Rate 3 Low Voltage）样本属于后续模组实验，可帮助理解电压条件怎样影响读写错误。<a href="https://www.advantest.com/en/products/semiconductor-test-system/memory/t5833/">Advantest 存储测试设备</a></p>
+    </details>
+    <details class="station" id="modules">
+      <summary>07 模组组装与测试 · 装到一条内存上还能正常工作吗？</summary>
+      <p><b>测什么。</b> 成品颗粒装到模组后，可核查装配、串行存在检测（SPD，Serial Presence Detect）配置信息，再验证容量、读写、时序和兼容性。<b>看什么输出。</b> 模组号、配置、测试条件、通过与失败记录。</p>
+      <p class="source">CMU SAFARI 公开了 31 根 DDR3L 模组的实验量测，包含多个电压条件下出错缓存行比例、错误位置及保持时间资料。<a href="https://github.com/CMU-SAFARI/DRAM-Voltage-Study">公开实验源文件</a></p>
+    </details>
+    <details class="station" id="shipping">
+      <summary>08 出货放行 · 这批货能追到出厂判定吗？</summary>
+      <p><b>查什么。</b> 按质量计划核对放行记录、器件标识、包装与追溯，部分产品有出货抽检。<b>看什么输出。</b> 批次放行或抽检记录、包装与标签核对记录。</p>
+    </details>
+    <details class="station" id="qualification">
+      <summary>并行 · 可靠性验证 · 产品能否承受长期应力？</summary>
+      <p><b>测什么。</b> 从规定批次取样做高温工作寿命、温度循环等应力试验，按计划在试验前后复测。<b>看什么输出。</b> 应力条件、样本数、持续时间和失败数。具体项目按产品用途和资格验证计划确定。</p>
+      <p class="source">可从公开资料查看不同应力试验的目的和典型条件。<a href="https://www.ti.com/en-us/quality-reliability/reliability/testing">TI 可靠性试验资料</a></p>
+    </details>
+  </section>
+  <section class="factory-gallery" id="factory-floor">
+    <h2>走进晶圆厂</h2>
+    <p>看整片晶圆、设备内的局部，以及晶圆在设备间的搬运。</p>
+    <div class="factory-grid">
+      <a class="factory-shot" href="https://www.intel.com/content/dam/www/central-libraries/us/en/images/2024-01/newsroom-new-mexico-fabs-8r.jpg">
+        <span class="factory-media"><img src="https://www.intel.com/content/dam/www/central-libraries/us/en/images/2024-01/newsroom-new-mexico-fabs-8r.jpg" alt="洁净室里，工作人员戴手套展示带有重复排列图案的圆形晶圆" width="1920" height="1080" loading="lazy"></span>
+        <span class="factory-caption"><b>一片晶圆，许多裸片位置</b><small>正面可以看到重复排列的图案。</small></span>
+      </a>
+      <a class="factory-shot" href="https://www.intel.com/content/dam/www/central-libraries/us/en/images/2024-01/newsroom-new-mexico-fabs-4.jpg">
+        <span class="factory-media"><img src="https://www.intel.com/content/dam/www/central-libraries/us/en/images/2024-01/newsroom-new-mexico-fabs-4.jpg" alt="设备内部的晶圆近景，晶圆表面可见规则排列的区域" width="1920" height="1080" loading="lazy"></span>
+        <span class="factory-caption"><b>设备内的晶圆近景</b><small>可以辨认晶圆表面的重复区域。</small></span>
+      </a>
+      <a class="factory-shot" href="https://www.intel.com/content/dam/www/central-libraries/us/en/images/2024-01/newsroom-new-mexico-fabs-5.jpg">
+        <span class="factory-media"><img src="https://www.intel.com/content/dam/www/central-libraries/us/en/images/2024-01/newsroom-new-mexico-fabs-5.jpg" alt="自动搬运机构托着一片圆形晶圆" width="1920" height="1080" loading="lazy"></span>
+        <span class="factory-caption"><b>自动搬运晶圆</b><small>设备以整片晶圆为单位搬运。</small></span>
+      </a>
+    </div>
+    <p class="factory-credit">Intel 新墨西哥州制造设施公开实拍。点击照片查看 1920 × 1080 完整画幅。<a href="https://www.intel.com/content/www/us/en/newsroom/resources/global-manufacturing.html">照片来源</a></p>
+  </section>
+  <section id="probe-timing" class="article-sources">
+    <h2>附录 · 一颗用几根针，要测多久？</h2>
+    <p><b>针数看裸片的测试焊盘图。</b> 例如 ×8 内存有 8 条数据线，还要接电源、地、时钟和指令。实际接触的针数取决于测试接口和探针卡。</p>
+    <p><b>一次接触可以跑很多测项。</b> 针尖接通后，测试机可以在同一次接触里做漏电、读写和数据保持等检查。触点异常、冗余修复后复测，或换温度、换站点时，同一颗还可能再测。设备厂商公布的「整片接触 1–2 次」说的是机械落针次数。<a href="https://www.formfactor.com/applications/high-volume-test-on-wafer/memory-test/">FormFactor 并行晶圆测试资料</a></p>
+    <p><b>单颗和整片分别要多久？</b> 单颗看测项和轮次。整片要把每组并测的时间加起来，再算上装片、稳温、换位、复测和卸片。不同产品和设备的时间会变。</p>
+  </section>
+  <section id="bin-reference" class="article-sources">
+    <h2>附录 · 晶圆电测常见失败项</h2>
+    <p>这张表按测项整理。产品测试团队再决定哪些失败单独分档、哪些合并，以及多个失败谁优先。公开的标准测试数据格式（STDF，Standard Test Data Format）规定记录字段。实际 Bin 编号和判定规则由产品的测试程序定义。</p>
+    <table class="comparison">
+      <thead><tr><th scope="col">常见失败项</th><th scope="col">现场会看到什么</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">接触、开路或短路</th><td>测试点读数异常。可按规则复测，区分探针接触与裸片电路问题。</td></tr>
+        <tr><th scope="row">漏电或供电电流超限</th><td>待机、读写等规定条件下的电流超过门限。</td></tr>
+        <tr><th scope="row">读写或地址失败</th><td>写 1 读回 0，或访问某些地址时读错数据。</td></tr>
+        <tr><th scope="row">数据保持失败</th><td>按程序等待一段时间，读回的数据发生变化。</td></tr>
+        <tr><th scope="row">速度、时序或电压余量不足</th><td>在规定速度、时序或电压下出错。产品允许时可降档。</td></tr>
+        <tr><th scope="row">冗余修复失败</th><td>备用行或列不够用，或修复后仍未通过复测。</td></tr>
+      </tbody>
+    </table>
+    <p class="source">通过、降档通过是结果类别。中止、未测、待复测也可能出现在产线记录中，读图前先看系统如何标记。要核对实际分档，需同时拿到该产品的<strong>测试项目表、Bin 编号和优先级表、测项明细</strong>。<a href="https://www.ni.com/docs/en-US/bundle/teststand-semiconductor-module/page/standard-test-data-format-log.html">NI 标准测试记录说明</a> · <a href="https://www.yieldhub.com/blogs/an-introduction-to-stdf">STDF 字段导读</a></p>
+  </section>
+  <section id="article-sources" class="article-sources">
+    <h2>参考资料与图源</h2>
+    <ol>
+      <li>排版示例用直径 300 毫米的晶圆和 8.19 × 8.18 毫米的裸片，边缘留 3 毫米、切割道宽 0.10 毫米。以中心为基准排出 933 个完整位置。</li>
+      <li>16 Gb、×8 DDR5 存储体配置。<a href="https://www.micron.com/products/memory/dram-components/ddr5-sdram">Micron DDR4 与 DDR5 规格对照</a></li>
+      <li>测试设备与分档。<a href="https://www.teradyne.com/test-cell-solutions/">Teradyne 测试单元</a> · <a href="https://www.formfactor.com/press-release/formfactor-announces-support-of-advantests-new-t5377-dram-test-system/">FormFactor DRAM 探针卡</a> · <a href="https://www.micron.com/products/memory/dram-components/ddr5-sdram/part-catalog">Micron DDR5 器件目录</a> · <a href="https://www.yieldhub.com/blogs/an-introduction-to-stdf">STDF 测试记录格式</a></li>
+      <li>现场照片。半自动探针台拍摄者为 Rgarrigan，采用 CC BY-SA 4.0 许可。<a href="https://commons.wikimedia.org/wiki/File:Micromanipulator_Semiautomatic_Probe_Station.jpg">探针台原图</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/">许可</a> · <a href="https://www.intel.com/content/www/us/en/newsroom/resources/global-manufacturing.html">Intel 晶圆厂图源</a> · <a href="https://commons.wikimedia.org/wiki/File:2210-LS_Application_Board_Probe_Station_by_Micromanipulator.jpg">开篇探针台，Rgarrigan，CC BY-SA 4.0，裁切</a> · <a href="https://www.disco.co.jp/eg/solution/library/dicing/dicing_thin.html">DISCO 切割道显微图</a> · <a href="https://www.advantest.com/en/products/semiconductor-test-system/memory/t5833/">Advantest 存储器测试设备</a> · <a href="https://www.micron.com/products/memory/dram-modules">Micron 内存模组</a> · <a href="https://www.ti.com/lit/spva022#page=3">德州仪器出货包装示例</a></li>
+      <li>三片晶圆取自 WM-811K。中心聚集为索引 44，边缘成环为索引 100，随机散点为索引 332432。<a href="https://www.kaggle.com/datasets/qingyi/wm811k-wafer-map">WM-811K 数据与论文</a></li>
+    </ol>
+  </section>
+  <section id="contact" class="article-sources">
+    <h2>想亲手读一张晶圆图？</h2>
+    <p>加我微信 <strong>Rickshaw001</strong>，备注 <strong>「晶圆测试」</strong>，领取《晶圆电测练习包》。里面有这一片真实晶圆的结果图、格点数据和练习答案。</p>
+    <p>做芯片测试、读到有疑问，或有合作想法，也欢迎加我交流。</p>
+  </section>
+</main>
+</div>
+<script src="wm811k-samples.js"></script>
+<script>
+  const frameCards = [...document.querySelectorAll('#cxmt-frame-list > li')];
+  const frameCanvas = document.querySelector('#cxmt-canvas');
+  const frameContext = frameCanvas.getContext('2d');
+  const frameControls = document.querySelector('#cxmt-controls');
+  const frameButtons = [...frameControls.querySelectorAll('button')];
+  const frameInk = '#223349';
+  const frameGreen = '#a9d3c2';
+  const frameOrange = '#d77548';
+
+  function frameText(x, y, text, size = 24, color = frameInk) {
+    frameContext.font = '600 ' + size + 'px system-ui, sans-serif';
+    frameContext.fillStyle = color;
+    frameContext.fillText(text, x, y);
+  }
+  function frameBox(x, y, width, height, color) {
+    frameContext.fillStyle = color;
+    frameContext.fillRect(x, y, width, height);
+  }
+  function frameLine(x, y, endX, endY, color = frameInk, width = 2) {
+    frameContext.strokeStyle = color;
+    frameContext.lineWidth = width;
+    frameContext.beginPath();
+    frameContext.moveTo(x, y);
+    frameContext.lineTo(endX, endY);
+    frameContext.stroke();
+  }
+  const dieWidths = [8.19, 8.18];
+  const pitch = dieWidths.map(width => width + .10);
+  const completeDies = [];
+  for (let y = -18; y <= 18; y++) {
+    for (let x = -18; x <= 18; x++) {
+      const farthestX = Math.abs(x) * pitch[0] + dieWidths[0] / 2;
+      const farthestY = Math.abs(y) * pitch[1] + dieWidths[1] / 2;
+      if (Math.hypot(farthestX, farthestY) <= 147) completeDies.push([x,y]);
+    }
+  }
+  function drawWholeWafer(cx, cy, radius) {
+    frameContext.fillStyle = '#47776b';
+    frameContext.beginPath();
+    frameContext.arc(cx, cy, radius, 0, Math.PI * 2);
+    frameContext.fill();
+    const scale = radius / 150;
+    for (const [x,y] of completeDies) {
+      const focus = x === 0 && y === 0;
+      frameBox(cx + (x * pitch[0] - dieWidths[0] / 2) * scale,
+               cy + (y * pitch[1] - dieWidths[1] / 2) * scale,
+               dieWidths[0] * scale - .65, dieWidths[1] * scale - .65,
+               focus ? frameOrange : frameGreen);
+    }
+    frameContext.strokeStyle = frameOrange;
+    frameContext.lineWidth = 2;
+    frameContext.strokeRect(cx - 8, cy - 8, 16, 16);
+  }
+  function drawProbeViews(stage) {
+    const ink = '#183c35';
+    const accent = '#9e4725';
+    const leader = '#b7552c';
+    frameBox(0,0,680,310,'#eef3f9');
+    frameBox(14,12,294,286,'#fff');
+    frameBox(326,12,340,286,'#fff');
+    frameText(30,40,'① 顶视图 · 整片晶圆',21,ink);
+    frameText(342,40,'② 侧视图 · 橙色格附近',21,ink);
+    frameLine(30,50,292,50,'#d9e5dd',1);
+    frameLine(342,50,650,50,'#d9e5dd',1);
+    drawWholeWafer(156,155,95);
+    frameLine(61,155,146,155,frameOrange,1);
+    frameLine(165,155,251,155,frameOrange,1);
+    frameText(53,279,'目标裸片 X=0，Y=0',21,accent);
+    frameLine(254,155,329,155,leader,2);
+    frameLine(328,155,320,149,leader,2);
+    frameLine(328,155,320,161,leader,2);
+
+    const dieX = stage === 0 ? 418 : 471;
+    const dieTop = stage === 2 ? 160 : 198;
+    frameBox(361,dieTop + 17,291,8,'#81a397');
+    frameBox(354,dieTop + 25,305,12,'#46695e');
+    frameBox(dieX - 62,dieTop,58,17,'#b6d0c3');
+    frameBox(dieX,dieTop,62,17,'#e19a70');
+    frameBox(dieX + 66,dieTop,58,17,'#b6d0c3');
+    frameBox(452,68,113,14,'#567c70');
+    frameBox(456,70,105,2,'#b1c7bc');
+    frameText(575,81,'探针卡',18,ink);
+    for (const offset of [12,25,38,51]) {
+      frameBox(dieX + offset - 4,dieTop - 5,8,5,'#a36121');
+      frameLine(466 + offset,82,471 + offset,155,'#33564d',2);
+    }
+    if (stage === 0) {
+      frameLine(396,246,500,246,leader,2);
+      frameLine(500,246,490,240,leader,2);
+      frameLine(500,246,490,252,leader,2);
+      frameText(364,277,'水平移动整片晶圆',20,ink);
+    } else if (stage === 1) {
+      frameLine(548,157,548,191,leader,2);
+      frameLine(544,157,552,157,leader,2);
+      frameLine(544,191,552,191,leader,2);
+      frameText(560,181,'还有间隙',17,accent);
+      frameText(364,277,'对准后，承载台向上抬',20,ink);
+    } else {
+      frameLine(624,234,624,200,leader,2);
+      frameLine(624,200,618,208,leader,2);
+      frameLine(624,200,630,208,leader,2);
+      frameLine(520,155,558,134,leader,1);
+      frameText(567,137,'接触点',17,accent);
+      frameText(348,237,'图中仅取一小段触点',17,accent);
+      frameText(348,277,'针尖碰到焊盘，可以开始测试',20,ink);
+    }
+  }
+  function drawCxmtFrame(index) {
+    if (index < 3) {
+      drawProbeViews(index);
+      return;
+    }
+    frameBox(0,0,680,310,'#eef3f9');
+    frameText(51,53,'裸片内部 · 存储位阵列',24);
+    for (let row = 0; row < 5; row++) {
+      for (let column = 0; column < 7; column++) {
+        frameBox(54 + column * 31,81 + row * 31,26,26,
+                 row === 2 && column === 3 ? frameOrange : '#588579');
+      }
+    }
+    frameLine(174,156,315,156,frameOrange,3);
+    frameText(342,105,'选中一组存储位',24);
+    frameText(342,151,'写入 1',27);
+    frameText(342,196,'读回 0',27,'#9c462b');
+    frameText(342,243,'这一次比对失败',23);
+  }
+  function showCxmtFrame(index) {
+    frameCards.forEach((card, cardIndex) => { card.hidden = cardIndex !== index; });
+    frameButtons.forEach((button, buttonIndex) => {
+      button.setAttribute('aria-pressed', String(buttonIndex === index));
+    });
+    frameCanvas.setAttribute('aria-label', frameCards[index].dataset.image);
+    drawCxmtFrame(index);
+  }
+  if (frameContext) {
+    frameCanvas.hidden = false;
+    frameControls.hidden = false;
+    frameButtons.forEach((button,index) => button.addEventListener('click', () => showCxmtFrame(index)));
+    showCxmtFrame(0);
+  }
+
+  const contents = document.querySelector('#page-contents');
+  const contentsCurrent = document.querySelector('#contents-current');
+  const narrowLayout = matchMedia('(max-width:760px)');
+  const contentsLinks = [...contents.querySelectorAll('nav a')];
+  const contentsById = new Map(contentsLinks.map(link => [link.hash.slice(1), link]));
+  const contentsTargets = [...document.querySelectorAll('main [id]')]
+    .filter(target => contentsById.has(target.id));
+  let currentContentsLink = contents.querySelector('[aria-current="location"]');
+  let contentsUpdatePending = false;
+  let selectedContentsTarget;
+
+  function highlightContents(target) {
+    const link = contentsById.get(target?.id);
+    if (!link || link === currentContentsLink) return;
+    currentContentsLink?.removeAttribute('aria-current');
+    link.setAttribute('aria-current','location');
+    currentContentsLink = link;
+    contentsCurrent.textContent = link.textContent;
+    for (let parent = link.parentElement; parent && parent !== contents; parent = parent.parentElement) {
+      if (parent.matches('details')) parent.open = true;
+    }
+  }
+  function updateContentsOnScroll() {
+    if (contentsUpdatePending) return;
+    contentsUpdatePending = true;
+    requestAnimationFrame(() => {
+      contentsUpdatePending = false;
+      const threshold = narrowLayout.matches ? 90 : 72;
+      if (selectedContentsTarget && Math.abs(selectedContentsTarget.getBoundingClientRect().top - threshold) < 90) {
+        highlightContents(selectedContentsTarget);
+        selectedContentsTarget = undefined;
+        return;
+      }
+      selectedContentsTarget = undefined;
+      let active = contentsTargets[0];
+      for (const target of contentsTargets) {
+        if (target.getBoundingClientRect().top > threshold) break;
+        active = target;
+      }
+      if (window.scrollY > 0 && window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2) {
+        active = contentsTargets.at(-1);
+      }
+      highlightContents(active);
+    });
+  }
+  function openStation(target) {
+    if (target?.matches('details.station')) target.open = true;
+  }
+  for (const link of document.querySelectorAll('main a[href^="#"], #page-contents nav a')) {
+    link.addEventListener('click', () => {
+      const target = document.getElementById(link.hash.slice(1));
+      openStation(target);
+      if (narrowLayout.matches && contents.contains(link)) contents.open = false;
+      if (contentsById.has(target?.id)) {
+        selectedContentsTarget = target;
+        highlightContents(target);
+      }
+    });
+  }
+  function syncContentsWithHash() {
+    const target = document.getElementById(location.hash.slice(1));
+    openStation(target);
+    if (contentsById.has(target?.id)) {
+      highlightContents(target);
+      selectedContentsTarget = target;
+    }
+  }
+  function syncContentsLayout() {
+    contents.open = !narrowLayout.matches;
+  }
+  contents.querySelector('.contents-toggle').addEventListener('click', event => {
+    if (!narrowLayout.matches) event.preventDefault();
+  });
+  syncContentsLayout();
+  narrowLayout.addEventListener('change', syncContentsLayout);
+  syncContentsWithHash();
+  const initialLinkedTarget = document.getElementById(location.hash.slice(1));
+  if (initialLinkedTarget) {
+    requestAnimationFrame(() => {
+      if (location.hash.slice(1) !== initialLinkedTarget.id) return;
+      initialLinkedTarget.scrollIntoView();
+      highlightContents(initialLinkedTarget);
+    });
+  }
+  window.addEventListener('hashchange', syncContentsWithHash);
+  window.addEventListener('scroll', updateContentsOnScroll, {passive:true});
+
+  const probeDemo = document.querySelector('#probe-demo');
+  const probeWafer = document.querySelector('#probe-wafer');
+  const probeResult = document.querySelector('#probe-result');
+  const probeFeedback = document.querySelector('#probe-feedback');
+  const probeAxes = probeDemo.querySelectorAll('[data-axis]');
+  const waferCorners = [0, 4, 20, 24];
+  const simulatedFailures = [12, 13, 17];
+  for (let index = 0; index < 25; index++) {
+    const outside = waferCorners.includes(index);
+    const die = document.createElement(outside ? 'span' : 'button');
+    const result = document.createElement('span');
+    die.hidden = result.hidden = outside;
+    probeWafer.append(die);
+    probeResult.append(result);
+    if (outside) continue;
+    const row = Math.floor(index / 5);
+    const column = index % 5;
+    const position = '第 ' + (row + 1) + ' 行、第 ' + (column + 1) + ' 列';
+    die.type = 'button';
+    die.setAttribute('aria-label', '测试' + position + '的裸片');
+    die.setAttribute('aria-pressed', 'false');
+    die.textContent = index === 12 ? '点' : '·';
+    die.addEventListener('click', () => {
+      probeWafer.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+      die.setAttribute('aria-pressed', 'true');
+      const failed = simulatedFailures.includes(index);
+      const outcome = failed ? '失败' : '通过';
+      probeResult.querySelector('.active-result')?.classList.remove('active-result');
+      result.className = (failed ? 'fail' : 'pass') + ' active-result';
+      const label = document.createElement('span');
+      label.className = 'result-text';
+      label.textContent = outcome;
+      const symbol = document.createElement('span');
+      symbol.className = 'result-symbol';
+      symbol.textContent = failed ? '×' : '✓';
+      symbol.setAttribute('aria-hidden', 'true');
+      result.setAttribute('role', 'img');
+      result.setAttribute('aria-label', position + '，测试' + outcome);
+      result.replaceChildren(label, symbol);
+      for (const axis of probeAxes) {
+        const highlighted = axis.dataset.axis === 'row' ? row : column;
+        Array.from(axis.children).forEach((axisLabel, i) => axisLabel.classList.toggle('selected-axis', i === highlighted));
+      }
+      probeFeedback.textContent = position + '的裸片写入 1，读回 ' + (failed ? '0' : '1') + '，这次比对' + outcome + '。';
+    });
+  }
+  probeDemo.hidden = false;
+
+  const waferSample = waferSamples[0];
+  const waferImage = document.querySelector('#wafer-result-image');
+  const waferMarker = document.querySelector('#wafer-selected');
+  const waferSelection = document.querySelector('#wafer-selection');
+  const waferRows = waferSample.map.length;
+  const waferColumns = waferSample.map[0].length;
+
+  waferImage.addEventListener('click', event => {
+    const bounds = waferImage.getBoundingClientRect();
+    // In the 1200 × 440 layout, the Center sample starts at (26, 31) with 6 × 6 cells.
+    const column = Math.floor(((event.clientX - bounds.left) / bounds.width * 1200 - 26) / 6);
+    const row = Math.floor(((event.clientY - bounds.top) / bounds.height * 440 - 31) / 6);
+    if (column < 0 || row < 0 || column >= waferColumns || row >= waferRows) return;
+    waferSelection.hidden = false;
+    const result = waferSample.map[row]?.[column];
+    waferMarker.hidden = !result;
+    if (result) {
+      waferMarker.style.left = (26 + 6 * column) / 1200 * 100 + '%';
+      waferMarker.style.top = (31 + 6 * row) / 440 * 100 + '%';
+    }
+    waferSelection.textContent = result
+      ? '第 ' + (row + 1) + ' 行、第 ' + (column + 1) + ' 列 · ' + (result === 1 ? '通过' : '失败')
+      : '这里没有裸片测试结果。请点有颜色的格子。';
+  });
+
+</script>
+</html>
